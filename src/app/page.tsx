@@ -121,7 +121,13 @@ export default function Home() {
             new Date(2026, 7, 5),
             null,
             "https://learn.microsoft.com/en-us/users/micah-w-warren/credentials/3898e8064519a858"
-        )
+        ),
+        new certificationModel(
+            "Resolve GitHub issues by using GitHub Copilot",
+            new Date(2026, 12, 5),
+            null,
+            "https://learn.microsoft.com/en-us/users/micah-w-warren/credentials/b4184982e2b9ca70"
+        )        
     ];
 
     const degree = new degreeModel(
