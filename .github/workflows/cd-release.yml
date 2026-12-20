@@ -53,3 +53,5 @@ jobs:
           app-name: ${{ vars.APP_NAME }}
           slot-name: ${{ vars.SLOT_NAME }}
           package: .
+          clean: true
+          
