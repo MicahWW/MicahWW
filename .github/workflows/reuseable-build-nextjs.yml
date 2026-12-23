@@ -2,11 +2,6 @@ name: Reusable Build NextJs Standalone Package
 
 on:
   workflow_call:
-    inputs:
-      set-deployment-id:
-        description: 'If true a deployment ID of the git hash will be set to the environment variable `DEPLOYMENT_ID`'
-        default: false
-        type: boolean
     outputs:
       artifact-id:
         description: 'The ID of the uploaded artifact'
@@ -43,10 +38,8 @@ jobs:
 
       - name: Build project
         run: |
-          if [ "${{ inputs.set-deployment-id }}" = "true" ]; then
-            echo "DEPLOYMENT_ID='${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}'" >> $GITHUB_ENV # not necessary but ensures it is useable in subsequent steps
-            export DEPLOYMENT_ID="${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
-          fi
+          echo "DEPLOYMENT_ID='${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}'" >> $GITHUB_ENV # not necessary but ensures it is useable in subsequent steps
+          export DEPLOYMENT_ID="${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
 
           npm run build
 
