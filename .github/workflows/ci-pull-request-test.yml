@@ -10,11 +10,12 @@ permissions:
   pull-requests: write
 
 jobs:
-  install-and-build:
+  node-test:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
+    outputs:
+      report-artifact-id: ${{ steps.upload-report.outputs.artifact-id }}
 
     steps:
       - name: Checkout
@@ -23,29 +24,174 @@ jobs:
       - name: Setup Node.js version
         uses: actions/setup-node@v7
         with:
-          node-version-file: package.json
+          node-version-file: ./package.json
           cache: 'npm'
-          cache-dependency-path: package-lock.json
+          cache-dependency-path: ./package-lock.json
 
       - name: Install and check package & package-lock
         run: npm clean-install
 
       - name: Linting
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        id: lint
         run: |
-          npm run lint | tee eslint-output.txt
-          exit_code=${PIPESTATUS[0]}
+          set -o pipefail
+          echo "## ESLint Report" >> eslint.log
+          if npm run lint | tee -a eslint.log; then
+            exit_code=0
+          else
+            exit_code=${PIPESTATUS[0]}
+            if [ "$exit_code" -eq 0 ]; then exit_code=1; fi
+          fi
 
-          gh pr comment ${{ github.event.pull_request.number }} --body "$(cat <<EOF
-          ## ESLint Report
-          \`\`\`
-          $(cat eslint-output.txt)
-          \`\`\`
-          EOF
-          )"
-
+          cat eslint.log >> "$GITHUB_STEP_SUMMARY"
           exit $exit_code
 
-      - name: Build
-        run: npm run build
+      - name: Upload ESLint report
+        id: upload-report
+        if: ${{ always() && github.event_name == 'pull_request' && (steps.lint.outcome == 'success' || steps.lint.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-eslint-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ./eslint.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Run tests
+        run: npm test --if-present
+
+  build-test:
+    uses: ./.github/workflows/reuseable-build-nextjs.yml
+
+  run-test:
+    needs: build-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      report-artifact-id: ${{ steps.upload-report.outputs.artifact-id }}
+
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ needs.build-test.outputs.node-version }}
+
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-test.outputs.artifact-id }}
+          path: package
+
+      - name: Test startup
+        id: startup
+        working-directory: package
+        run: |
+          set -euo pipefail
+
+          LOG_FILE="${RUNNER_TEMP}/nextjs.log"
+
+          WriteSummary() {
+            local Status="$1"
+            local Message="$2"
+
+            {
+              echo "## Next.js Startup Test"
+              echo ""
+              echo "**Status:** $Status"
+              echo ""
+              echo "$Message"
+              echo ""
+              echo "<details>"
+              echo "<summary>Application Logs</summary>"
+              echo ""
+              echo '```text'
+              cat "$LOG_FILE"
+              echo '```'
+              echo "</details>"
+            } >> ${RUNNER_TEMP}/nextjs_summary.log
+
+            cat "$LOG_FILE"
+            cat "${RUNNER_TEMP}/nextjs_summary.log" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          PORT=3000 HOSTNAME=127.0.0.1 node ./server.js > "$LOG_FILE" 2>&1 &
+          SERVER_PID=$!
+
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+
+          for i in {1..30}; do
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              WriteSummary "❌ Failed" "Application crashed during startup."
+              exit 1
+            fi
+
+            if curl --silent --fail \
+              --max-time 2 \
+              http://127.0.0.1:3000/ > /dev/null; then
+
+              WriteSummary "✅ Passed" "Application started and responded successfully."
+              exit 0
+            fi
+
+            sleep 1
+          done
+
+          WriteSummary "❌ Failed" "Application did not become healthy within the retry window."
+          exit 1
+
+      - name: Upload startup report
+        id: upload-report
+        if: ${{ always() && github.event_name == 'pull_request' && (steps.startup.outcome == 'success' || steps.startup.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-startup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nextjs_summary.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  comment:
+    needs: [node-test, build-test, run-test]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download ESLint report
+        if: ${{ needs.node-test.outputs.report-artifact-id != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.node-test.outputs.report-artifact-id }}
+          path: ${{ runner.temp }}/eslint-report
+          merge-multiple: true
+
+      - name: Download startup report
+        if: ${{ needs.run-test.outputs.report-artifact-id != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.run-test.outputs.report-artifact-id }}
+          path: ${{ runner.temp }}/startup-report
+          merge-multiple: true
+
+      - name: Comment on pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          NODE_TEST_RESULT: ${{ needs.node-test.result }}
+          BUILD_RESULT: ${{ needs.build-test.result }}
+          RUN_TEST_RESULT: ${{ needs.run-test.result }}
+        run: |
+          report="$RUNNER_TEMP/ci-report.md"
+          {
+            if [ -f "$RUNNER_TEMP/eslint-report/eslint.log" ]; then
+              cat "$RUNNER_TEMP/eslint-report/eslint.log"
+            else
+              printf '## ESLint Report\n\nNo report available (node-test: %s).\n' "$NODE_TEST_RESULT"
+            fi
+            printf '\n\n'
+            if [ -f "$RUNNER_TEMP/startup-report/nextjs_summary.log" ]; then
+              cat "$RUNNER_TEMP/startup-report/nextjs_summary.log"
+            else
+              printf '## Next.js Startup Test\n\nNo report available (build: %s; run-test: %s).\n' "$BUILD_RESULT" "$RUN_TEST_RESULT"
+            fi
+          } > "$report"
+          gh pr comment "$PR_NUMBER" --body-file "$report" --repo "$GITHUB_REPOSITORY"

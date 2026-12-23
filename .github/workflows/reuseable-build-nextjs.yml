@@ -11,6 +11,9 @@ on:
       artifact-id:
         description: 'The ID of the uploaded artifact'
         value: ${{ jobs.build.outputs.artifact-id }}
+      node-version:
+        description: 'The Node.js version used for the build'
+        value: ${{ jobs.build.outputs.node-version }}
 
 permissions:
   contents: read
@@ -21,12 +24,14 @@ jobs:
 
     outputs:
       artifact-id: ${{ steps.upload-artifact.outputs.artifact-id }}
+      node-version: ${{ steps.set-node-version.outputs.node-version }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Set up Node.js
+        id: set-node-version
         uses: actions/setup-node@v7
         with:
           node-version-file: ./package.json
