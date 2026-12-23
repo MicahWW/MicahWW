@@ -26,8 +26,6 @@ jobs:
 
   build:
     uses: ./.github/workflows/reuseable-build-nextjs.yml
-    with:
-      node-version: '24'
 
   deploy:
     needs: build
@@ -54,4 +52,3 @@ jobs:
           slot-name: ${{ vars.SLOT_NAME }}
           package: .
           clean: true
-          

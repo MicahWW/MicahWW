@@ -3,10 +3,6 @@ name: Reusable Build NextJs Standalone Package
 on:
   workflow_call:
     inputs:
-      node-version:
-        required: true
-        type: string
-        description: 'The version of Node.js to use'
       set-deployment-id:
         description: 'If true a deployment ID of the git hash will be set to the environment variable `DEPLOYMENT_ID`'
         default: false
@@ -30,9 +26,9 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: ${{ inputs.node-version }}
+          node-version-file: ./package.json
           cache: 'npm'
-          cache-dependency-path: package-lock.json
+          cache-dependency-path: ./package-lock.json
 
       - name: Install dependencies
         run: npm clean-install
