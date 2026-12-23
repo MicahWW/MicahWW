@@ -75,7 +75,7 @@ jobs:
 
       - name: Upload build artifacts
         id: upload-artifact
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@v7
         with:
           name: nextjs-standalone
           path: .next/standalone
