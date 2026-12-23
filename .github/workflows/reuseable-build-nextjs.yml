@@ -39,8 +39,8 @@ jobs:
       - name: Build project
         run: |
           if [ "${{ inputs.set-deployment-id }}" = "true" ]; then
-            echo "DEPLOYMENT_ID=$(git rev-parse HEAD)" >> $GITHUB_ENV # not necessary but ensures it is useable in subsequent steps
-            export DEPLOYMENT_ID=$(git rev-parse HEAD)
+            echo "DEPLOYMENT_ID='${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}'" >> $GITHUB_ENV # not necessary but ensures it is useable in subsequent steps
+            export DEPLOYMENT_ID="${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
           fi
 
           npm run build
