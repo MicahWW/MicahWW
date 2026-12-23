@@ -2,19 +2,16 @@ name: Reusable Build NextJs Standalone Package
 
 on:
   workflow_call:
-    inputs:
-      node-version:
-        required: true
-        type: string
-        description: 'The version of Node.js to use'
-      set-deployment-id:
-        description: 'If true a deployment ID of the git hash will be set to the environment variable `DEPLOYMENT_ID`'
-        default: false
-        type: boolean
     outputs:
       artifact-id:
         description: 'The ID of the uploaded artifact'
         value: ${{ jobs.build.outputs.artifact-id }}
+      node-version:
+        description: 'The Node.js version used for the build'
+        value: ${{ jobs.build.outputs.node-version }}
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -22,27 +19,27 @@ jobs:
 
     outputs:
       artifact-id: ${{ steps.upload-artifact.outputs.artifact-id }}
+      node-version: ${{ steps.set-node-version.outputs.node-version }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Set up Node.js
+        id: set-node-version
         uses: actions/setup-node@v7
         with:
-          node-version: ${{ inputs.node-version }}
+          node-version-file: ./package.json
           cache: 'npm'
-          cache-dependency-path: package-lock.json
+          cache-dependency-path: ./package-lock.json
 
       - name: Install dependencies
         run: npm clean-install
 
       - name: Build project
         run: |
-          if [ "${{ inputs.set-deployment-id }}" = "true" ]; then
-            echo "DEPLOYMENT_ID=$(git rev-parse HEAD)" >> $GITHUB_ENV # not necessary but ensures it is useable in subsequent steps
-            export DEPLOYMENT_ID=$(git rev-parse HEAD)
-          fi
+          echo "DEPLOYMENT_ID='${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}'" >> $GITHUB_ENV # not necessary but ensures it is useable in subsequent steps
+          export DEPLOYMENT_ID="${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
 
           npm run build
 
@@ -75,7 +72,7 @@ jobs:
 
       - name: Upload build artifacts
         id: upload-artifact
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@v7
         with:
           name: nextjs-standalone
           path: .next/standalone
